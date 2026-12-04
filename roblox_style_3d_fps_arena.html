@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BLOX STRIKE // AI FPS Arena</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+        * {
+            user-select: none;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Fredoka', sans-serif;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* Roblox-inspired Stud Pattern Overlay for UI cards */
+        .stud-bg {
+            background-color: rgba(15, 23, 42, 0.88);
+            background-image: radial-gradient(rgba(255, 255, 255, 0.08) 2px, transparent 2px);
+            background-size: 16px 16px;
+            backdrop-filter: blur(10px);
+        }
+
+        .roblox-btn {
+            transition: transform 0.1s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.1s ease;
+            box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35);
+        }
+
+        .roblox-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+        }
+
+        /* Dynamic Crosshair */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 20;
+            transition: transform 0.06s ease-out;
+        }
+
+        .crosshair-line {
+            position: absolute;
+            background-color: #22c55e;
+            box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+            transition: all 0.08s ease-out;
+        }
+
+        .hitmarker {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%) rotate(45deg);
+            pointer-events: none;
+            opacity: 0;
+            z-index: 21;
+            transition: opacity 0.12s ease-out;
+        }
+
+        .hitmarker::before, .hitmarker::after {
+            content: '';
+            position: absolute;
+            background: #ef4444;
+            border-radius: 2px;
+        }
+
+        .hitmarker::before {
+            top: 0;
+            left: 10px;
+            width: 4px;
+            height: 24px;
+        }
+
+        .hitmarker::after {
+            top: 10px;
+            left: 0;
+            width: 24px;
+            height: 4px;
+        }
+
+        /* Damage Vignette */
+        #damage-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            box-shadow: inset 0 0 90px rgba(239, 68, 68, 0);
+            transition: box-shadow 0.2s ease-out;
+            z-index: 15;
+        }
+
+        /* Killfeed Animation */
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+        .killfeed-item {
+            animation: slideIn 0.2s ease-out forwards;
+        }
+
+        /* Mobile Touch Controls */
+        #mobile-controls {
+            touch-action: none;
+        }
+
+        .touch-action-btn {
+            backdrop-filter: blur(8px);
+            transition: transform 0.08s ease, background-color 0.08s ease;
+            touch-action: none;
+        }
+
+        .touch-action-btn:active {
+            transform: scale(0.92);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Three.js WebGL Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage Red Screen Flash -->
+    <div id="damage-vignette"></div>
+
+    <!-- Center Crosshair & Hitmarker -->
+    <div id="crosshair" class="hidden">
+        <div id="ch-top" class="crosshair-line" style="width: 2px; height: 8px; left: -1px; top: -14px;"></div>
+        <div id="ch-bottom" class="crosshair-line" style="width: 2px; height: 8px; left: -1px; top: 6px;"></div>
+        <div id="ch-left" class="crosshair-line" style="width: 8px; height: 2px; top: -1px; left: -14px;"></div>
+        <div id="ch-right" class="crosshair-line" style="width: 8px; height: 2px; top: -1px; left: 6px;"></div>
+        <div style="width: 3px; height: 3px; background: #fff; border-radius: 50%; position: absolute; left: -1.5px; top: -1.5px;"></div>
+    </div>
+    <div id="hitmarker" class="hitmarker"></div>
+
+    <!-- Active Gameplay HUD -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none z-10 p-6 flex flex-col justify-between">
+        <!-- Top Bar: Scoreboard & Killfeed -->
+        <div class="flex justify-between items-start">
+            <!-- Leaderboard / Stats Pill -->
+            <div class="stud-bg border-2 border-slate-700/80 rounded-2xl px-5 py-3 text-white shadow-xl flex items-center gap-6">
+                <div>
+                    <div class="text-xs uppercase tracking-wider text-slate-400 font-bold">Eliminations</div>
+                    <div id="hud-kills" class="text-2xl font-bold text-emerald-400 font-mono">0</div>
+                </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-xs uppercase tracking-wider text-slate-400 font-bold">Wave</div>
+                    <div id="hud-wave" class="text-2xl font-bold text-amber-400 font-mono">1</div>
+                </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-xs uppercase tracking-wider text-slate-400 font-bold">Bots Alive</div>
+                    <div id="hud-bots" class="text-2xl font-bold text-rose-400 font-mono">0</div>
+                </div>
+            </div>
+
+            <!-- Killfeed Container -->
+            <div id="killfeed" class="flex flex-col items-end gap-2 max-w-xs"></div>
+        </div>
+
+        <!-- Bottom Bar: Health & Weapon/Ammo -->
+        <div class="flex justify-between items-end">
+            <!-- Health Bar (Roblox Classic Style) -->
+            <div class="stud-bg border-2 border-slate-700/80 rounded-2xl p-4 w-72 shadow-xl">
+                <div class="flex justify-between items-center mb-1.5">
+                    <span class="text-white font-bold text-sm tracking-wide flex items-center gap-1.5">
+                        <span class="inline-block w-3 h-3 rounded-sm bg-emerald-500"></span>
+                        BLOX HEALTH
+                    </span>
+                    <span id="hud-hp-text" class="text-white font-mono font-bold text-lg">100</span>
+                </div>
+                <div class="w-full h-4 bg-slate-800 rounded-lg overflow-hidden p-0.5 border border-slate-700">
+                    <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-green-400 rounded-md transition-all duration-150" style="width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Weapon & Ammo Info -->
+            <div class="stud-bg border-2 border-slate-700/80 rounded-2xl p-4 w-72 shadow-xl text-right">
+                <div class="flex justify-between items-center mb-1">
+                    <span id="hud-weapon-badge" class="text-xs font-bold uppercase px-2 py-0.5 rounded bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">[1] AUTO RIFLE</span>
+                    <span id="hud-reload-status" class="text-xs font-bold text-amber-400 uppercase tracking-wider hidden">RELOADING...</span>
+                </div>
+                <div class="flex items-baseline justify-end gap-1.5 mt-1">
+                    <span id="hud-ammo" class="text-4xl font-bold text-white font-mono">30</span>
+                    <span class="text-lg text-slate-400 font-mono">/ <span id="hud-max-ammo">30</span></span>
+                </div>
+                <div id="hud-controls-hint" class="text-[11px] text-slate-400 mt-1">
+                    [1] Rifle &bull; [2] Sniper &bull; [R] Reload &bull; [RMB] Zoom
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Virtual Joystick & Action Buttons -->
+    <div id="mobile-controls" class="hidden fixed inset-0 pointer-events-none z-20">
+        <!-- Top-Right Pause / Menu Button for Mobile -->
+        <button id="mob-pause-btn" class="pointer-events-auto touch-action-btn fixed top-6 right-6 w-11 h-11 rounded-xl stud-bg border-2 border-slate-600 text-white font-bold flex items-center justify-center shadow-lg">
+            II
+        </button>
+
+        <!-- Left Side: Virtual Movement Joystick -->
+        <div id="joystick-zone" class="pointer-events-auto fixed bottom-28 left-6 w-36 h-36 rounded-full bg-slate-900/50 border-2 border-slate-500/50 backdrop-blur-sm flex items-center justify-center shadow-2xl">
+            <div id="joystick-knob" class="w-14 h-14 rounded-full bg-emerald-400/85 border-2 border-white shadow-lg pointer-events-none transition-transform duration-75"></div>
+        </div>
+
+        <!-- Right Side: Touch Action Cluster -->
+        <div class="pointer-events-auto fixed bottom-28 right-6 flex flex-col items-end gap-3">
+            <!-- Secondary Actions Row: Switch Weapon, Reload, ADS -->
+            <div class="flex items-center gap-2.5">
+                <button id="mob-switch-btn" class="touch-action-btn px-3.5 py-2.5 rounded-xl bg-indigo-600/85 border-2 border-indigo-300/60 text-white font-bold text-xs shadow-lg">
+                    切換武器
+                </button>
+                <button id="mob-reload-btn" class="touch-action-btn px-3.5 py-2.5 rounded-xl bg-amber-600/85 border-2 border-amber-300/60 text-white font-bold text-xs shadow-lg">
+                    換彈 (R)
+                </button>
+                <button id="mob-ads-btn" class="touch-action-btn px-3.5 py-2.5 rounded-xl bg-sky-600/85 border-2 border-sky-300/60 text-white font-bold text-xs shadow-lg">
+                    瞄準
+                </button>
+            </div>
+
+            <!-- Primary Actions Row: Jump & Fire -->
+            <div class="flex items-center gap-4">
+                <button id="mob-jump-btn" class="touch-action-btn w-16 h-16 rounded-full bg-slate-800/85 border-2 border-slate-400/70 text-white font-bold text-sm shadow-xl flex items-center justify-center">
+                    跳躍
+                </button>
+                <button id="mob-fire-btn" class="touch-action-btn w-20 h-20 rounded-full bg-rose-600/90 border-4 border-rose-300/80 text-white font-bold text-base shadow-2xl flex items-center justify-center">
+                    射擊
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Menu / Pause Overlay -->
+    <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4">
+        <div class="stud-bg border-2 border-slate-700 rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center shadow-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold uppercase tracking-wider mb-3">
+                <span>AI Game Dev Challenge Edition</span>
+            </div>
+            <h1 class="text-4xl sm:text-5xl font-bold text-white tracking-tight mb-2">
+                BLOX <span class="text-emerald-400">STRIKE</span>
+            </h1>
+            <p id="menu-subtitle" class="text-slate-300 text-sm mb-5 leading-relaxed">
+                請先選擇遊玩裝置模式，進入方塊競技場擊退 AI Noob 機器人！
+            </p>
+
+            <!-- Game Over Stats Summary (Shown on death) -->
+            <div id="gameover-panel" class="hidden bg-rose-950/50 border border-rose-500/40 rounded-2xl p-4 mb-5">
+                <div class="text-rose-400 font-bold text-xl uppercase tracking-wide mb-2">OOF! 你被淘汰了</div>
+                <div class="flex justify-center gap-8 text-white">
+                    <div>
+                        <div class="text-xs text-slate-400 uppercase">總擊殺數</div>
+                        <div id="final-kills" class="text-2xl font-mono font-bold text-emerald-400">0</div>
+                    </div>
+                    <div>
+                        <div class="text-xs text-slate-400 uppercase">抵達波數</div>
+                        <div id="final-wave" class="text-2xl font-mono font-bold text-amber-400">1</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Platform Selection Buttons (PC vs Mobile) -->
+            <div class="grid grid-cols-2 gap-3 mb-5">
+                <button id="select-pc-btn" class="roblox-btn py-3.5 px-3 rounded-2xl bg-emerald-500/25 border-2 border-emerald-400 text-white font-bold flex flex-col items-center justify-center gap-1 cursor-pointer">
+                    <span class="text-lg">🖥️ 電腦版 (PC)</span>
+                    <span class="text-[11px] text-emerald-200 font-normal">鍵盤 WASD + 滑鼠瞄準</span>
+                </button>
+                <button id="select-mobile-btn" class="roblox-btn py-3.5 px-3 rounded-2xl bg-slate-800/80 border-2 border-slate-600 text-slate-300 font-bold flex flex-col items-center justify-center gap-1 cursor-pointer">
+                    <span class="text-lg">📱 手機版 (Mobile)</span>
+                    <span class="text-[11px] text-slate-400 font-normal">虛擬搖桿 + 觸控按鍵</span>
+                </button>
+            </div>
+
+            <!-- Controls Grid (Dynamically switches between PC and Mobile) -->
+            <div id="pc-controls-info" class="grid grid-cols-2 gap-2 text-left bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 mb-5 text-xs text-slate-300">
+                <div class="flex items-center gap-2"><kbd class="px-2 py-0.5 bg-slate-800 rounded text-white font-mono">WASD</kbd> 移動</div>
+                <div class="flex items-center gap-2"><kbd class="px-2 py-0.5 bg-slate-800 rounded text-white font-mono">SPACE</kbd> 跳躍</div>
+                <div class="flex items-center gap-2"><kbd class="px-2 py-0.5 bg-slate-800 rounded text-white font-mono">左鍵</kbd> 開火射擊</div>
+                <div class="flex items-center gap-2"><kbd class="px-2 py-0.5 bg-slate-800 rounded text-white font-mono">右鍵</kbd> 開鏡瞄準</div>
+                <div class="flex items-center gap-2"><kbd class="px-2 py-0.5 bg-slate-800 rounded text-white font-mono">1 / 2</kbd> 切換槍械</div>
+                <div class="flex items-center gap-2"><kbd class="px-2 py-0.5 bg-slate-800 rounded text-white font-mono">R</kbd> 更換彈匣</div>
+            </div>
+
+            <div id="mobile-controls-info" class="hidden grid grid-cols-2 gap-2 text-left bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 mb-5 text-xs text-slate-300">
+                <div class="flex items-center gap-2"><span class="px-2 py-0.5 bg-emerald-900/80 text-emerald-300 rounded font-bold">左下搖桿</span> 控制移動</div>
+                <div class="flex items-center gap-2"><span class="px-2 py-0.5 bg-sky-900/80 text-sky-300 rounded font-bold">滑動螢幕</span> 旋轉視角</div>
+                <div class="flex items-center gap-2"><span class="px-2 py-0.5 bg-rose-900/80 text-rose-300 rounded font-bold">射擊按鈕</span> 連發開火</div>
+                <div class="flex items-center gap-2"><span class="px-2 py-0.5 bg-indigo-900/80 text-indigo-300 rounded font-bold">右側按鈕</span> 跳躍/瞄準/換彈</div>
+            </div>
+
+            <button id="play-btn" class="roblox-btn w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xl tracking-wide cursor-pointer">
+                進入競技場 (DEPLOY)
+            </button>
+        </div>
+    </div>
+
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        /**
+         * ============================================================================
+         * BLOX STRIKE // 3D ROBLOX-INSPIRED FIRST-PERSON SHOOTER
+         * ============================================================================
+         * Features:
+         * - Procedural Roblox Stud Textures (Baseplate, Brick Walls, Crate Blocks)
+         * - First-Person Viewmodel Weapon System (Assault Rifle & Heavy Sniper)
+         * - Articulated R6-Style Roblox Noob Enemy Bots (Yellow Head/Arms, Blue Torso, Green Legs)
+         * - Synthesized Web Audio API Sound Effects (Gunshots, Reload, Headshot Ding, Classic "OOF")
+         * - PointerLock FPS Controls, AABB Collision Detection, Wave Spawner & Hitmarkers
+         */
+
+        // --- 1. AUDIO SYNTHESIZER (Zero External Assets Needed) ---
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            playShoot(isSniper = false) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+
+                // White noise burst for gunpowder snap
+                const bufferSize = this.ctx.sampleRate * (isSniper ? 0.35 : 0.14);
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (isSniper ? 0.08 : 0.03)));
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(isSniper ? 1800 : 2800, now);
+                filter.frequency.exponentialRampToValueAtTime(250, now + (isSniper ? 0.3 : 0.12));
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(isSniper ? 0.55 : 0.32, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + (isSniper ? 0.34 : 0.13));
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+
+                // Punchy low-end thump
+                const osc = this.ctx.createOscillator();
+                const oscGain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(isSniper ? 160 : 220, now);
+                osc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+                oscGain.gain.setValueAtTime(0.4, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.13);
+                osc.connect(oscGain);
+                oscGain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            }
+
+            playHit(isHeadshot = false) {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = isHeadshot ? 'sine' : 'square';
+                osc.frequency.setValueAtTime(isHeadshot ? 1350 : 620, now);
+                osc.frequency.exponentialRampToValueAtTime(isHeadshot ? 1850 : 300, now + 0.08);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            playOof() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(280, now);
+                osc.frequency.linearRampToValueAtTime(145, now + 0.24);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.26);
+            }
+
+            playReload() {
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                [0, 0.22].forEach((offset, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(idx === 0 ? 420 : 680, now + offset);
+                    gain.gain.setValueAtTime(0.18, now + offset);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + offset + 0.07);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + 0.08);
+                });
+            }
+        }
+
+        const sfx = new SoundFX();
+
+        // --- 2. PROCEDURAL ROBLOX STUD TEXTURES ---
+        function createStudTexture(baseHex, studHex, repeatX = 1, repeatY = 1) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+
+            // Base plastic color
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 128, 128);
+
+            // Subtle bevel border
+            ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(0, 0, 128, 128);
+
+            // 2x2 Roblox Studs per tile
+            const positions = [32, 96];
+            positions.forEach(x => {
+                positions.forEach(y => {
+                    // Stud shadow
+                    ctx.beginPath();
+                    ctx.arc(x + 2, y + 3, 18, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+                    ctx.fill();
+
+                    // Stud body
+                    ctx.beginPath();
+                    ctx.arc(x, y, 18, 0, Math.PI * 2);
+                    ctx.fillStyle = studHex;
+                    ctx.fill();
+
+                    // Stud highlight rim
+                    ctx.beginPath();
+                    ctx.arc(x - 3, y - 3, 14, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                });
+            });
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(repeatX, repeatY);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createNoobFaceTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+
+            // Classic Roblox Yellow Head
+            ctx.fillStyle = '#facc15';
+            ctx.fillRect(0, 0, 128, 128);
+
+            // Classic Eyes
+            ctx.fillStyle = '#111827';
+            ctx.beginPath();
+            ctx.arc(44, 52, 7, 0, Math.PI * 2);
+            ctx.arc(84, 52, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Classic Smile
+            ctx.strokeStyle = '#111827';
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(64, 68, 22, 0.2 * Math.PI, 0.8 * Math.PI);
+            ctx.stroke();
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // --- 3. THREE.JS SCENE & ARENA SETUP ---
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#7dd3fc'); // Classic Roblox Daylight Sky
+        scene.fog = new THREE.FogExp2('#7dd3fc', 0.0085);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 300);
+        camera.rotation.order = 'YXZ';
+        scene.add(camera);
+
+        // Lighting
+        const hemiLight = new THREE.HemisphereLight('#ffffff', '#334155', 0.85);
+        hemiLight.position.set(0, 50, 0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight('#fffbeb', 1.1);
+        dirLight.position.set(45, 75, 35);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 180;
+        const d = 65;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        // Arena Map Colliders (AABB boxes)
+        const colliders = [];
+
+        function addArenaBlock(x, y, z, w, h, d, baseColor, studColor, repeatScale = 0.5) {
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshStandardMaterial({
+                map: createStudTexture(baseColor, studColor, w * repeatScale, d * repeatScale),
+                roughness: 0.45,
+                metalness: 0.05
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+
+            colliders.push({
+                minX: x - w / 2,
+                maxX: x + w / 2,
+                minY: y - h / 2,
+                maxY: y + h / 2,
+                minZ: z - d / 2,
+                maxZ: z + d / 2
+            });
+            return mesh;
+        }
+
+        // Build Classic Roblox Crossroads-Inspired Arena
+        const ARENA_SIZE = 110;
+        // Baseplate Floor
+        addArenaBlock(0, -1, 0, ARENA_SIZE, 2, ARENA_SIZE, '#475569', '#64748b', 0.5);
+
+        // Perimeter Walls
+        addArenaBlock(0, 5, -ARENA_SIZE / 2, ARENA_SIZE, 12, 2, '#991b1b', '#b91c1c', 0.5);
+        addArenaBlock(0, 5, ARENA_SIZE / 2, ARENA_SIZE, 12, 2, '#991b1b', '#b91c1c', 0.5);
+        addArenaBlock(-ARENA_SIZE / 2, 5, 0, 2, 12, ARENA_SIZE, '#1e40af', '#2563eb', 0.5);
+        addArenaBlock(ARENA_SIZE / 2, 5, 0, 2, 12, ARENA_SIZE, '#1e40af', '#2563eb', 0.5);
+
+        // Center Bridge / Elevated Platform
+        addArenaBlock(0, 1.5, 0, 14, 3, 14, '#d97706', '#f59e0b', 0.5);
+        // Ramps onto center platform
+        addArenaBlock(0, 0.75, 9.5, 6, 1.5, 5, '#b45309', '#d97706', 0.5);
+        addArenaBlock(0, 0.75, -9.5, 6, 1.5, 5, '#b45309', '#d97706', 0.5);
+
+        // Cover Crates & Tactical Pillars
+        const coverLayouts = [
+            [-18, 2, -18, 6, 4, 6, '#15803d', '#16a34a'],
+            [18, 2, -18, 6, 4, 6, '#15803d', '#16a34a'],
+            [-18, 2, 18, 6, 4, 6, '#15803d', '#16a34a'],
+            [18, 2, 18, 6, 4, 6, '#15803d', '#16a34a'],
+            [-28, 3, 0, 4, 6, 12, '#334155', '#475569'],
+            [28, 3, 0, 4, 6, 12, '#334155', '#475569'],
+            [0, 3, -30, 14, 6, 4, '#334155', '#475569'],
+            [0, 3, 30, 14, 6, 4, '#334155', '#475569'],
+            [-12, 1.25, -28, 3, 2.5, 3, '#ca8a04', '#eab308'],
+            [12, 1.25, 28, 3, 2.5, 3, '#ca8a04', '#eab308']
+        ];
+        coverLayouts.forEach(cfg => addArenaBlock(...cfg));
+
+        // --- 4. FIRST-PERSON VIEWMODEL WEAPON SYSTEM ---
+        const weaponHolder = new THREE.Group();
+        camera.add(weaponHolder);
+
+        // Build Blocky Roblox-Style Assault Rifle & Sniper Models
+        function buildWeaponMesh(type) {
+            const group = new THREE.Group();
+
+            // Blocky Right Arm holding gun
+            const armMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.4 });
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.65), armMat);
+            arm.position.set(0.06, -0.14, 0.25);
+            arm.rotation.x = 0.2;
+            group.add(arm);
+
+            const bodyMat = new THREE.MeshStandardMaterial({
+                color: type === 'rifle' ? '#1e293b' : '#0f172a',
+                roughness: 0.35,
+                metalness: 0.4
+            });
+            const accentMat = new THREE.MeshStandardMaterial({
+                color: type === 'rifle' ? '#38bdf8' : '#f43f5e',
+                emissive: type === 'rifle' ? '#0284c7' : '#be123c',
+                emissiveIntensity: 0.4
+            });
+
+            // Receiver
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, type === 'rifle' ? 0.65 : 0.85), bodyMat);
+            group.add(body);
+
+            // Barrel
+            const barrel = new THREE.Mesh(
+                new THREE.BoxGeometry(0.06, 0.06, type === 'rifle' ? 0.35 : 0.65),
+                new THREE.MeshStandardMaterial({ color: '#64748b', metalness: 0.7, roughness: 0.2 })
+            );
+            barrel.position.set(0, 0.03, type === 'rifle' ? -0.45 : -0.68);
+            group.add(barrel);
+
+            // Neon Stripe / Scope
+            const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.45), accentMat);
+            topRail.position.set(0, 0.09, -0.05);
+            group.add(topRail);
+
+            if (type === 'sniper') {
+                const scope = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.32), bodyMat);
+                scope.position.set(0, 0.15, -0.05);
+                group.add(scope);
+            }
+
+            // Muzzle Flash Mesh
+            const flashMat = new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0 });
+            const flash = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), flashMat);
+            flash.position.set(0, 0.03, type === 'rifle' ? -0.68 : -1.05);
+            flash.rotation.z = Math.PI / 4;
+            group.add(flash);
+
+            group.userData.flash = flash;
+            return group;
+        }
+
+        const weapons = {
+            rifle: {
+                name: '[1] AUTO RIFLE',
+                damage: 34,
+                headshotMult: 2.0,
+                fireRate: 0.11, // seconds between shots
+                ammo: 30,
+                maxAmmo: 30,
+                reloadTime: 1.2,
+                auto: true,
+                zoomFov: 58,
+                mesh: buildWeaponMesh('rifle')
+            },
+            sniper: {
+                name: '[2] RAIL SNIPER',
+                damage: 95,
+                headshotMult: 2.5,
+                fireRate: 0.85,
+                ammo: 5,
+                maxAmmo: 5,
+                reloadTime: 1.6,
+                auto: false,
+                zoomFov: 32,
+                mesh: buildWeaponMesh('sniper')
+            }
+        };
+
+        weaponHolder.add(weapons.rifle.mesh);
+        weaponHolder.add(weapons.sniper.mesh);
+        weapons.sniper.mesh.visible = false;
+        weaponHolder.position.set(0.32, -0.28, -0.45);
+
+        // --- 5. PLAYER STATE & MOVEMENT PHYSICS ---
+        const player = {
+            pos: new THREE.Vector3(0, 4, 38),
+            vel: new THREE.Vector3(0, 0, 0),
+            yaw: 0,
+            pitch: 0,
+            height: 3.2,
+            radius: 0.85,
+            hp: 100,
+            maxHp: 100,
+            onGround: false,
+            currentWeapon: 'rifle',
+            lastShotTime: 0,
+            isReloading: false,
+            isAiming: false,
+            kills: 0,
+            wave: 1,
+            recoilOffset: 0
+        };
+
+        const keys = {};
+        let isMouseDown = false;
+        let isPlaying = false;
+        let controlMode = 'pc'; // 'pc' or 'mobile'
+        const joyInput = { x: 0, y: 0 };
+
+        // --- 6. ENEMY AI BOTS (ROBLOX R6 NOOB AVATARS) ---
+        const bots = [];
+        const noobFaceTex = createNoobFaceTexture();
+        const tracers = [];
+
+        function spawnNoobBot() {
+            const botGroup = new THREE.Group();
+
+            // Classic Roblox Noob Palette
+            const headMat = [
+                new THREE.MeshStandardMaterial({ color: '#facc15' }),
+                new THREE.MeshStandardMaterial({ color: '#facc15' }),
+                new THREE.MeshStandardMaterial({ color: '#facc15' }),
+                new THREE.MeshStandardMaterial({ color: '#facc15' }),
+                new THREE.MeshStandardMaterial({ map: noobFaceTex }), // Front face
+                new THREE.MeshStandardMaterial({ color: '#facc15' })
+            ];
+            const torsoMat = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.5 });
+            const armMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5 });
+            const legMat = new THREE.MeshStandardMaterial({ color: '#65a30d', roughness: 0.5 });
+
+            // Torso
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.7), torsoMat);
+            torso.position.y = 2.05;
+            torso.castShadow = true;
+            botGroup.add(torso);
+
+            // Head (Hitbox tagged as 'head')
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), headMat);
+            head.position.y = 3.35;
+            head.castShadow = true;
+            head.userData.isHead = true;
+            botGroup.add(head);
+
+            // Arms
+            const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.45, 0.6), armMat);
+            leftArm.position.set(-1.05, 2.05, 0);
+            leftArm.castShadow = true;
+            botGroup.add(leftArm);
+
+            const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.45, 0.6), armMat);
+            rightArm.position.set(1.05, 2.05, 0.3);
+            rightArm.rotation.x = -Math.PI / 2.3; // Aiming gun pose
+            rightArm.castShadow = true;
+            botGroup.add(rightArm);
+
+            // Bot Blaster
+            const botGun = new THREE.Mesh(
+                new THREE.BoxGeometry(0.2, 0.25, 0.8),
+                new THREE.MeshStandardMaterial({ color: '#1e293b' })
+            );
+            botGun.position.set(0, -0.65, 0.35);
+            rightArm.add(botGun);
+
+            // Legs
+            const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.3, 0.65), legMat);
+            leftLeg.position.set(-0.36, 0.65, 0);
+            leftLeg.castShadow = true;
+            botGroup.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.3, 0.65), legMat);
+            rightLeg.position.set(0.36, 0.65, 0);
+            rightLeg.castShadow = true;
+            botGroup.add(rightLeg);
+
+            // Floating Health Bar above Bot
+            const hpBg = new THREE.Mesh(
+                new THREE.PlaneGeometry(1.6, 0.22),
+                new THREE.MeshBasicMaterial({ color: '#0f172a', side: THREE.DoubleSide })
+            );
+            hpBg.position.y = 4.25;
+            botGroup.add(hpBg);
+
+            const hpFill = new THREE.Mesh(
+                new THREE.PlaneGeometry(1.52, 0.14),
+                new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide })
+            );
+            hpFill.position.set(0, 4.25, 0.01);
+            botGroup.add(hpFill);
+
+            // Pick a random spawn perimeter point away from player
+            let spawnX = 0, spawnZ = 0;
+            for (let attempt = 0; attempt < 15; attempt++) {
+                spawnX = (Math.random() - 0.5) * (ARENA_SIZE - 16);
+                spawnZ = (Math.random() - 0.5) * (ARENA_SIZE - 16);
+                if (Math.hypot(spawnX - player.pos.x, spawnZ - player.pos.z) > 22) break;
+            }
+
+            botGroup.position.set(spawnX, 0, spawnZ);
+            scene.add(botGroup);
+
+            const maxHp = 80 + (player.wave - 1) * 15;
+            const botData = {
+                mesh: botGroup,
+                head,
+                torso,
+                leftLeg,
+                rightLeg,
+                hpFill,
+                hpBg,
+                hp: maxHp,
+                maxHp,
+                speed: 7.2 + Math.min(player.wave * 0.45, 5),
+                shootCooldown: 1.2 + Math.random() * 1.5,
+                walkPhase: Math.random() * Math.PI * 2,
+                strafeDir: Math.random() < 0.5 ? 1 : -1
+            };
+
+            // Link all child meshes back to botData for Raycasting
+            botGroup.traverse(child => {
+                if (child.isMesh) {
+                    child.userData.bot = botData;
+                }
+            });
+
+            bots.push(botData);
+            updateHUD();
+        }
+
+        function spawnWave(waveNum) {
+            const count = 3 + waveNum * 2;
+            for (let i = 0; i < count; i++) {
+                spawnNoobBot();
+            }
+            addKillfeedMessage(`WAVE ${waveNum} STARTED (${count} BOTS)`, 'text-amber-400');
+        }
+
+        // --- 7. TRACERS, PARTICLES & UI FEEDBACK ---
+        function spawnBulletTracer(startPos, endPos, colorHex = '#38bdf8') {
+            const dist = startPos.distanceTo(endPos);
+            const geo = new THREE.CylinderGeometry(0.045, 0.045, dist, 6);
+            geo.rotateX(Math.PI / 2);
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 });
+            const tracer = new THREE.Mesh(geo, mat);
+
+            tracer.position.copy(startPos).lerp(endPos, 0.5);
+            tracer.lookAt(endPos);
+            scene.add(tracer);
+            tracers.push({ mesh: tracer, life: 0.12 });
+        }
+
+        function spawnBrickBurst(pos, colorHex) {
+            for (let i = 0; i < 8; i++) {
+                const brick = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.28, 0.28, 0.28),
+                    new THREE.MeshStandardMaterial({ color: colorHex })
+                );
+                brick.position.copy(pos);
+                scene.add(brick);
+                tracers.push({
+                    mesh: brick,
+                    life: 0.45,
+                    vel: new THREE.Vector3(
+                        (Math.random() - 0.5) * 10,
+                        Math.random() * 8 + 2,
+                        (Math.random() - 0.5) * 10
+                    ),
+                    isParticle: true
+                });
+            }
+        }
+
+        function triggerHitmarker(isHeadshot) {
+            const hm = document.getElementById('hitmarker');
+            hm.style.opacity = '1';
+            hm.style.transform = `translate(-50%, -50%) rotate(45deg) scale(${isHeadshot ? 1.45 : 1.1})`;
+            clearTimeout(hm._timer);
+            hm._timer = setTimeout(() => {
+                hm.style.opacity = '0';
+                hm.style.transform = 'translate(-50%, -50%) rotate(45deg) scale(1)';
+            }, 130);
+        }
+
+        function addKillfeedMessage(text, colorClass = 'text-emerald-400') {
+            const kf = document.getElementById('killfeed');
+            const item = document.createElement('div');
+            item.className = `killfeed-item stud-bg border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold ${colorClass} shadow-lg`;
+            item.textContent = text;
+            kf.appendChild(item);
+            if (kf.children.length > 4) {
+                kf.removeChild(kf.firstChild);
+            }
+            setTimeout(() => {
+                if (item.parentNode) item.remove();
+            }, 3500);
+        }
+
+        // --- 8. SHOOTING & RELOADING MECHANICS ---
+        const raycaster = new THREE.Raycaster();
+
+        function switchWeapon(key) {
+            if (player.isReloading || player.currentWeapon === key) return;
+            weapons[player.currentWeapon].mesh.visible = false;
+            player.currentWeapon = key;
+            weapons[key].mesh.visible = true;
+            updateHUD();
+        }
+
+        function reloadWeapon() {
+            const w = weapons[player.currentWeapon];
+            if (player.isReloading || w.ammo === w.maxAmmo) return;
+
+            player.isReloading = true;
+            sfx.playReload();
+            document.getElementById('hud-reload-status').classList.remove('hidden');
+
+            setTimeout(() => {
+                w.ammo = w.maxAmmo;
+                player.isReloading = false;
+                document.getElementById('hud-reload-status').classList.add('hidden');
+                updateHUD();
+            }, w.reloadTime * 1000);
+        }
+
+        function fireWeapon() {
+            const now = performance.now() / 1000;
+            const w = weapons[player.currentWeapon];
+
+            if (player.isReloading || now - player.lastShotTime < w.fireRate) return;
+            if (w.ammo <= 0) {
+                reloadWeapon();
+                return;
+            }
+
+            player.lastShotTime = now;
+            w.ammo--;
+            updateHUD();
+
+            // Audio & Visual Recoil
+            sfx.playShoot(player.currentWeapon === 'sniper');
+            player.recoilOffset = player.currentWeapon === 'sniper' ? 0.14 : 0.045;
+            player.pitch += player.currentWeapon === 'sniper' ? 0.045 : 0.012;
+
+            // Muzzle Flash
+            const flash = w.mesh.userData.flash;
+            flash.material.opacity = 0.95;
+            setTimeout(() => { flash.material.opacity = 0; }, 45);
+
+            // Crosshair Bloom
+            const ch = document.getElementById('crosshair');
+            ch.style.transform = 'translate(-50%, -50%) scale(1.45)';
+            setTimeout(() => { ch.style.transform = 'translate(-50%, -50%) scale(1)'; }, 70);
+
+            // Raycast from Camera Center
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+            // Collect bot meshes for hit detection
+            const botMeshes = [];
+            bots.forEach(b => {
+                botMeshes.push(b.head, b.torso, b.leftLeg, b.rightLeg);
+            });
+
+            const hits = raycaster.intersectObjects(botMeshes, false);
+
+            // Compute world muzzle position for tracer
+            const muzzleWorld = new THREE.Vector3();
+            flash.getWorldPosition(muzzleWorld);
+
+            if (hits.length > 0) {
+                const hit = hits[0];
+                const bot = hit.object.userData.bot;
+                const isHeadshot = Boolean(hit.object.userData.isHead);
+                const dmg = Math.round(w.damage * (isHeadshot ? w.headshotMult : 1));
+
+                spawnBulletTracer(muzzleWorld, hit.point, isHeadshot ? '#facc15' : '#38bdf8');
+                spawnBrickBurst(hit.point, isHeadshot ? '#facc15' : '#2563eb');
+                triggerHitmarker(isHeadshot);
+                sfx.playHit(isHeadshot);
+
+                bot.hp -= dmg;
+                const hpRatio = Math.max(0, bot.hp / bot.maxHp);
+                bot.hpFill.scale.x = Math.max(0.001, hpRatio);
+                bot.hpFill.position.x = -(1 - hpRatio) * 0.76;
+
+                if (bot.hp <= 0) {
+                    eliminateBot(bot, isHeadshot);
+                }
+            } else {
+                const farPoint = raycaster.ray.origin.clone().add(raycaster.ray.direction.clone().multiplyScalar(90));
+                spawnBulletTracer(muzzleWorld, farPoint, '#38bdf8');
+            }
+
+            if (w.ammo === 0) {
+                reloadWeapon();
+            }
+        }
+
+        function eliminateBot(bot, isHeadshot) {
+            const idx = bots.indexOf(bot);
+            if (idx === -1) return;
+            bots.splice(idx, 1);
+
+            sfx.playOof();
+            spawnBrickBurst(bot.mesh.position.clone().add(new THREE.Vector3(0, 2, 0)), '#facc15');
+            scene.remove(bot.mesh);
+
+            player.kills++;
+            // Small health siphon on kill
+            player.hp = Math.min(player.maxHp, player.hp + 10);
+
+            addKillfeedMessage(
+                isHeadshot ? `HEADSHOT ELIMINATION (+10 HP)` : `NOOB BOT ELIMINATED (+10 HP)`,
+                isHeadshot ? 'text-amber-300' : 'text-emerald-400'
+            );
+
+            if (bots.length === 0) {
+                player.wave++;
+                setTimeout(() => {
+                    if (isPlaying) spawnWave(player.wave);
+                }, 1500);
+            }
+            updateHUD();
+        }
+
+        function damagePlayer(amount) {
+            if (!isPlaying) return;
+            player.hp = Math.max(0, player.hp - amount);
+            updateHUD();
+
+            const vig = document.getElementById('damage-vignette');
+            vig.style.boxShadow = 'inset 0 0 110px rgba(239, 68, 68, 0.75)';
+            setTimeout(() => {
+                vig.style.boxShadow = 'inset 0 0 90px rgba(239, 68, 68, 0)';
+            }, 180);
+
+            if (player.hp <= 0) {
+                endGame();
+            }
+        }
+
+        // --- 9. COLLISION & PHYSICS UPDATE ---
+        function resolveArenaCollisions(pos, radius, height) {
+            for (const box of colliders) {
+                // Check vertical overlap
+                if (pos.y < box.maxY && pos.y + height > box.minY) {
+                    // Closest point on AABB XZ
+                    const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
+                    const closestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+                    const dx = pos.x - closestX;
+                    const dz = pos.z - closestZ;
+                    const distSq = dx * dx + dz * dz;
+
+                    if (distSq < radius * radius) {
+                        // Check if stepping onto top of low platform
+                        if (pos.y >= box.maxY - 0.85 && player.vel.y <= 0) {
+                            pos.y = box.maxY;
+                            player.vel.y = 0;
+                            player.onGround = true;
+                        } else {
+                            const dist = Math.sqrt(distSq) || 0.001;
+                            const overlap = radius - dist;
+                            pos.x += (dx / dist) * overlap;
+                            pos.z += (dz / dist) * overlap;
+                        }
+                    }
+                }
+            }
+        }
+
+        function updatePlayer(dt) {
+            // Look rotation
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, player.pitch));
+
+            // Movement direction vectors
+            const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+            const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+            const moveDir = new THREE.Vector3();
+            if (keys['KeyW']) moveDir.add(forward);
+            if (keys['KeyS']) moveDir.sub(forward);
+            if (keys['KeyD']) moveDir.add(right);
+            if (keys['KeyA']) moveDir.sub(right);
+
+            // Apply Mobile Virtual Joystick Input
+            if (Math.abs(joyInput.x) > 0.05 || Math.abs(joyInput.y) > 0.05) {
+                moveDir.addScaledVector(forward, -joyInput.y);
+                moveDir.addScaledVector(right, joyInput.x);
+            }
+
+            if (moveDir.lengthSq() > 1) moveDir.normalize();
+
+            const speed = player.isAiming ? 11 : 17.5;
+            player.vel.x = moveDir.x * speed;
+            player.vel.z = moveDir.z * speed;
+
+            // Gravity & Jumping
+            player.vel.y -= 36 * dt;
+            if (keys['Space'] && player.onGround) {
+                player.vel.y = 14.5;
+                player.onGround = false;
+            }
+
+            player.pos.x += player.vel.x * dt;
+            player.pos.z += player.vel.z * dt;
+            player.pos.y += player.vel.y * dt;
+
+            player.onGround = false;
+            if (player.pos.y <= 0) {
+                player.pos.y = 0;
+                player.vel.y = 0;
+                player.onGround = true;
+            }
+
+            resolveArenaCollisions(player.pos, player.radius, player.height);
+
+            // Update Camera Position
+            camera.position.set(player.pos.x, player.pos.y + player.height * 0.88, player.pos.z);
+
+            // Smooth FOV Zoom (ADS)
+            const targetFov = player.isAiming ? weapons[player.currentWeapon].zoomFov : 75;
+            camera.fov += (targetFov - camera.fov) * 14 * dt;
+            camera.updateProjectionMatrix();
+
+            // Weapon Sway & Recoil Recovery
+            player.recoilOffset *= Math.pow(0.05, dt);
+            const walkBob = moveDir.lengthSq() > 0 && player.onGround ? Math.sin(performance.now() * 0.012) * 0.018 : 0;
+            const targetX = player.isAiming ? 0.0 : 0.32;
+            const targetY = player.isAiming ? -0.21 : -0.28;
+            weaponHolder.position.x += (targetX - weaponHolder.position.x) * 15 * dt;
+            weaponHolder.position.y += (targetY + walkBob - weaponHolder.position.y) * 15 * dt;
+            weaponHolder.position.z = -0.45 + player.recoilOffset;
+
+            // Automatic Fire
+            if (isMouseDown && weapons[player.currentWeapon].auto) {
+                fireWeapon();
+            }
+        }
+
+        function updateBots(dt) {
+            for (const bot of bots) {
+                const toPlayer = new THREE.Vector3(
+                    player.pos.x - bot.mesh.position.x,
+                    0,
+                    player.pos.z - bot.mesh.position.z
+                );
+                const dist = toPlayer.length();
+                toPlayer.normalize();
+
+                // Face the player
+                bot.mesh.lookAt(player.pos.x, bot.mesh.position.y, player.pos.z);
+                // Keep floating health bar facing camera
+                bot.hpBg.lookAt(camera.position);
+                bot.hpFill.lookAt(camera.position);
+
+                // Chase & Strafe Behavior
+                const strafeVec = new THREE.Vector3(-toPlayer.z, 0, toPlayer.x).multiplyScalar(bot.strafeDir * 0.45);
+                const moveVec = new THREE.Vector3();
+
+                if (dist > 14) {
+                    moveVec.add(toPlayer).add(strafeVec).normalize();
+                } else if (dist < 8) {
+                    moveVec.sub(toPlayer).add(strafeVec).normalize();
+                } else {
+                    moveVec.copy(strafeVec).normalize();
+                }
+
+                bot.mesh.position.x += moveVec.x * bot.speed * dt;
+                bot.mesh.position.z += moveVec.z * bot.speed * dt;
+
+                // Keep bots inside arena bounds
+                const limit = ARENA_SIZE / 2 - 2.5;
+                bot.mesh.position.x = Math.max(-limit, Math.min(limit, bot.mesh.position.x));
+                bot.mesh.position.z = Math.max(-limit, Math.min(limit, bot.mesh.position.z));
+
+                // Animate blocky R6 legs walking
+                bot.walkPhase += dt * 11;
+                bot.leftLeg.rotation.x = Math.sin(bot.walkPhase) * 0.55;
+                bot.rightLeg.rotation.x = -Math.sin(bot.walkPhase) * 0.55;
+
+                // Bot Ranged Attack
+                bot.shootCooldown -= dt;
+                if (bot.shootCooldown <= 0 && dist < 48) {
+                    bot.shootCooldown = Math.max(0.75, 2.1 - player.wave * 0.12) + Math.random() * 0.6;
+                    const botMuzzle = bot.mesh.position.clone().add(new THREE.Vector3(0, 2.3, 0));
+                    const targetPos = camera.position.clone().add(new THREE.Vector3(
+                        (Math.random() - 0.5) * 1.8,
+                        -0.4 + (Math.random() - 0.5) * 1.2,
+                        (Math.random() - 0.5) * 1.8
+                    ));
+                    spawnBulletTracer(botMuzzle, targetPos, '#f43f5e');
+
+                    // Accuracy check
+                    if (Math.random() < 0.42) {
+                        damagePlayer(8 + Math.min(player.wave * 2, 12));
+                    }
+                }
+            }
+        }
+
+        function updateTracers(dt) {
+            for (let i = tracers.length - 1; i >= 0; i--) {
+                const t = tracers[i];
+                t.life -= dt;
+                if (t.isParticle) {
+                    t.vel.y -= 24 * dt;
+                    t.mesh.position.addScaledVector(t.vel, dt);
+                    t.mesh.rotation.x += 6 * dt;
+                    t.mesh.rotation.y += 6 * dt;
+                } else {
+                    t.mesh.material.opacity = Math.max(0, t.life / 0.12);
+                }
+
+                if (t.life <= 0) {
+                    scene.remove(t.mesh);
+                    tracers.splice(i, 1);
+                }
+            }
+        }
+
+        // --- 10. UI & GAME LIFECYCLE CONTROLS ---
+        function updateHUD() {
+            const w = weapons[player.currentWeapon];
+            document.getElementById('hud-kills').textContent = player.kills;
+            document.getElementById('hud-wave').textContent = player.wave;
+            document.getElementById('hud-bots').textContent = bots.length;
+            document.getElementById('hud-hp-text').textContent = player.hp;
+            document.getElementById('hud-hp-bar').style.width = `${(player.hp / player.maxHp) * 100}%`;
+            document.getElementById('hud-weapon-badge').textContent = w.name;
+            document.getElementById('hud-ammo').textContent = w.ammo;
+            document.getElementById('hud-max-ammo').textContent = w.maxAmmo;
+        }
+
+        function resetGame() {
+            // Clear existing bots
+            while (bots.length > 0) {
+                const b = bots.pop();
+                scene.remove(b.mesh);
+            }
+
+            player.pos.set(0, 4, 38);
+            player.vel.set(0, 0, 0);
+            player.yaw = 0;
+            player.pitch = 0;
+            player.hp = 100;
+            player.kills = 0;
+            player.wave = 1;
+            player.isReloading = false;
+            player.isAiming = false;
+
+            weapons.rifle.ammo = weapons.rifle.maxAmmo;
+            weapons.sniper.ammo = weapons.sniper.maxAmmo;
+            switchWeapon('rifle');
+
+            document.getElementById('gameover-panel').classList.add('hidden');
+            document.getElementById('hud-reload-status').classList.add('hidden');
+            spawnWave(1);
+            updateHUD();
+        }
+
+        function endGame() {
+            isPlaying = false;
+            isMouseDown = false;
+            joyInput.x = 0;
+            joyInput.y = 0;
+            sfx.playOof();
+            if (document.pointerLockElement && document.exitPointerLock) {
+                document.exitPointerLock();
+            }
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('menu-overlay').classList.remove('hidden');
+            document.getElementById('gameover-panel').classList.remove('hidden');
+            document.getElementById('final-kills').textContent = player.kills;
+            document.getElementById('final-wave').textContent = player.wave;
+            document.getElementById('play-btn').textContent = '再玩一次 (PLAY AGAIN)';
+        }
+
+        // Platform Selector Logic (PC vs Mobile)
+        const selectPcBtn = document.getElementById('select-pc-btn');
+        const selectMobileBtn = document.getElementById('select-mobile-btn');
+
+        function setControlMode(mode) {
+            controlMode = mode;
+            if (mode === 'pc') {
+                selectPcBtn.className = 'roblox-btn py-3.5 px-3 rounded-2xl bg-emerald-500/25 border-2 border-emerald-400 text-white font-bold flex flex-col items-center justify-center gap-1 cursor-pointer';
+                selectMobileBtn.className = 'roblox-btn py-3.5 px-3 rounded-2xl bg-slate-800/80 border-2 border-slate-600 text-slate-300 font-bold flex flex-col items-center justify-center gap-1 cursor-pointer';
+                document.getElementById('pc-controls-info').classList.remove('hidden');
+                document.getElementById('mobile-controls-info').classList.add('hidden');
+                document.getElementById('hud-controls-hint').textContent = '[1] Rifle • [2] Sniper • [R] Reload • [RMB] Zoom';
+            } else {
+                selectMobileBtn.className = 'roblox-btn py-3.5 px-3 rounded-2xl bg-emerald-500/25 border-2 border-emerald-400 text-white font-bold flex flex-col items-center justify-center gap-1 cursor-pointer';
+                selectPcBtn.className = 'roblox-btn py-3.5 px-3 rounded-2xl bg-slate-800/80 border-2 border-slate-600 text-slate-300 font-bold flex flex-col items-center justify-center gap-1 cursor-pointer';
+                document.getElementById('mobile-controls-info').classList.remove('hidden');
+                document.getElementById('pc-controls-info').classList.add('hidden');
+                document.getElementById('hud-controls-hint').textContent = '左下搖桿移動 • 滑動螢幕瞄準';
+            }
+        }
+
+        selectPcBtn.addEventListener('click', () => setControlMode('pc'));
+        selectMobileBtn.addEventListener('click', () => setControlMode('mobile'));
+
+        // Auto-highlight Mobile option if touch device detected
+        if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+            setControlMode('mobile');
+        }
+
+        // Pointer Lock & Fallback Look Controls (for sandboxed iframes / Safari / touch)
+        let useFallbackLook = false;
+        let lastMouseX = null;
+        let lastMouseY = null;
+
+        function startMatchUI() {
+            isPlaying = true;
+            document.getElementById('menu-overlay').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('crosshair').classList.remove('hidden');
+            if (controlMode === 'mobile') {
+                document.getElementById('mobile-controls').classList.remove('hidden');
+            } else {
+                document.getElementById('mobile-controls').classList.add('hidden');
+            }
+        }
+
+        const playBtn = document.getElementById('play-btn');
+        playBtn.addEventListener('click', () => {
+            sfx.init();
+            if (player.hp <= 0 || bots.length === 0) {
+                resetGame();
+            }
+
+            if (controlMode === 'mobile') {
+                useFallbackLook = true;
+                startMatchUI();
+                return;
+            }
+
+            const requestLock = canvas.requestPointerLock || canvas.mozRequestPointerLock || canvas.webkitRequestPointerLock;
+            if (typeof requestLock === 'function') {
+                try {
+                    const promise = requestLock.call(canvas);
+                    if (promise && typeof promise.catch === 'function') {
+                        promise.catch(() => {
+                            useFallbackLook = true;
+                            startMatchUI();
+                        });
+                    }
+                } catch (err) {
+                    useFallbackLook = true;
+                    startMatchUI();
+                }
+            } else {
+                useFallbackLook = true;
+                startMatchUI();
+            }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (controlMode === 'mobile') return;
+            if (document.pointerLockElement === canvas) {
+                useFallbackLook = false;
+                startMatchUI();
+            } else if (!useFallbackLook) {
+                isPlaying = false;
+                isMouseDown = false;
+                player.isAiming = false;
+                if (player.hp > 0) {
+                    document.getElementById('play-btn').textContent = '繼續遊戲 (RESUME)';
+                    document.getElementById('hud').classList.add('hidden');
+                    document.getElementById('mobile-controls').classList.add('hidden');
+                    document.getElementById('crosshair').classList.add('hidden');
+                    document.getElementById('menu-overlay').classList.remove('hidden');
+                }
+            }
+        });
+
+        // Mobile Virtual Joystick & Multi-Touch Camera Controls
+        const joystickZone = document.getElementById('joystick-zone');
+        const joystickKnob = document.getElementById('joystick-knob');
+        let joyTouchId = null;
+        let lookTouchId = null;
+        let lastTouchLookX = 0;
+        let lastTouchLookY = 0;
+
+        joystickZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (joyTouchId !== null) return;
+            const touch = e.changedTouches[0];
+            joyTouchId = touch.identifier;
+            updateJoystickPosition(touch);
+        }, { passive: false });
+
+        joystickZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const touch = e.changedTouches[i];
+                if (touch.identifier === joyTouchId) {
+                    updateJoystickPosition(touch);
+                }
+            }
+        }, { passive: false });
+
+        function resetJoystick(e) {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyTouchId) {
+                    joyTouchId = null;
+                    joyInput.x = 0;
+                    joyInput.y = 0;
+                    joystickKnob.style.transform = 'translate(0px, 0px)';
+                }
+            }
+        }
+
+        joystickZone.addEventListener('touchend', resetJoystick);
+        joystickZone.addEventListener('touchcancel', resetJoystick);
+
+        function updateJoystickPosition(touch) {
+            const rect = joystickZone.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const maxRadius = rect.width / 2 - 20;
+
+            let dx = touch.clientX - centerX;
+            let dy = touch.clientY - centerY;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist > maxRadius) {
+                dx = (dx / dist) * maxRadius;
+                dy = (dy / dist) * maxRadius;
+            }
+
+            joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyInput.x = dx / maxRadius;
+            joyInput.y = dy / maxRadius;
+        }
+
+        // Touch-Drag on Canvas to Look Around
+        canvas.addEventListener('touchstart', (e) => {
+            if (!isPlaying || controlMode !== 'mobile') return;
+            if (lookTouchId === null && e.changedTouches.length > 0) {
+                const t = e.changedTouches[0];
+                lookTouchId = t.identifier;
+                lastTouchLookX = t.clientX;
+                lastTouchLookY = t.clientY;
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!isPlaying || controlMode !== 'mobile') return;
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === lookTouchId) {
+                    const sensitivity = player.isAiming ? 0.0028 : 0.0052;
+                    const dx = t.clientX - lastTouchLookX;
+                    const dy = t.clientY - lastTouchLookY;
+                    player.yaw -= dx * sensitivity;
+                    player.pitch -= dy * sensitivity;
+                    lastTouchLookX = t.clientX;
+                    lastTouchLookY = t.clientY;
+                }
+            }
+        }, { passive: true });
+
+        function endLookTouch(e) {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === lookTouchId) {
+                    lookTouchId = null;
+                }
+            }
+        }
+        canvas.addEventListener('touchend', endLookTouch);
+        canvas.addEventListener('touchcancel', endLookTouch);
+
+        // Mobile Action Buttons
+        const mobFireBtn = document.getElementById('mob-fire-btn');
+        mobFireBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            isMouseDown = true;
+            fireWeapon();
+        }, { passive: false });
+        mobFireBtn.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            isMouseDown = false;
+        });
+
+        const mobJumpBtn = document.getElementById('mob-jump-btn');
+        mobJumpBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (player.onGround) {
+                player.vel.y = 14.5;
+                player.onGround = false;
+            }
+        }, { passive: false });
+
+        const mobAdsBtn = document.getElementById('mob-ads-btn');
+        mobAdsBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            player.isAiming = !player.isAiming;
+            mobAdsBtn.classList.toggle('ring-2', player.isAiming);
+            mobAdsBtn.classList.toggle('ring-white', player.isAiming);
+        }, { passive: false });
+
+        const mobReloadBtn = document.getElementById('mob-reload-btn');
+        mobReloadBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            reloadWeapon();
+        }, { passive: false });
+
+        const mobSwitchBtn = document.getElementById('mob-switch-btn');
+        mobSwitchBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            switchWeapon(player.currentWeapon === 'rifle' ? 'sniper' : 'rifle');
+        }, { passive: false });
+
+        const mobPauseBtn = document.getElementById('mob-pause-btn');
+        mobPauseBtn.addEventListener('click', () => {
+            isPlaying = false;
+            isMouseDown = false;
+            joyInput.x = 0;
+            joyInput.y = 0;
+            document.getElementById('play-btn').textContent = '繼續遊戲 (RESUME)';
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        });
+
+        document.addEventListener('pointerlockerror', () => {
+            useFallbackLook = true;
+            startMatchUI();
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isPlaying) return;
+            const sensitivity = player.isAiming ? 0.0012 : 0.0022;
+
+            if (document.pointerLockElement === canvas) {
+                player.yaw -= e.movementX * sensitivity;
+                player.pitch -= e.movementY * sensitivity;
+            } else if (useFallbackLook) {
+                if (lastMouseX !== null && lastMouseY !== null) {
+                    const dx = e.clientX - lastMouseX;
+                    const dy = e.clientY - lastMouseY;
+                    player.yaw -= dx * sensitivity * 1.4;
+                    player.pitch -= dy * sensitivity * 1.4;
+                }
+                lastMouseX = e.clientX;
+                lastMouseY = e.clientY;
+            }
+        });
+
+        document.addEventListener('mousedown', (e) => {
+            if (!isPlaying) return;
+            if (e.button === 0) {
+                isMouseDown = true;
+                fireWeapon();
+            } else if (e.button === 2) {
+                player.isAiming = true;
+            }
+        });
+
+        document.addEventListener('mouseup', (e) => {
+            if (e.button === 0) isMouseDown = false;
+            if (e.button === 2) player.isAiming = false;
+        });
+
+        document.addEventListener('contextmenu', e => e.preventDefault());
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (!isPlaying) return;
+            if (e.code === 'Digit1') switchWeapon('rifle');
+            if (e.code === 'Digit2') switchWeapon('sniper');
+            if (e.code === 'KeyR') reloadWeapon();
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- 11. MAIN ANIMATION LOOP ---
+        let lastTime = performance.now();
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            if (isPlaying) {
+                updatePlayer(dt);
+                updateBots(dt);
+                updateTracers(dt);
+            } else {
+                // Orbit camera subtly in background menu
+                const t = now * 0.00025;
+                camera.position.set(Math.sin(t) * 34, 16, Math.cos(t) * 34);
+                camera.lookAt(0, 2, 0);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
